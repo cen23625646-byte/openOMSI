@@ -1,0 +1,36 @@
+name: publish ipa to release
+
+# 只为把上一次构建出的 artifact 变成一个公网可下的 release 附件，
+# 这样手机不用登录 GitHub 也能直接下载 .ipa。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "要取 artifact 的 Actions run id"
+        required: true
+        default: "49992070608"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download the built ipa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run download "${{ inputs.run_id }}" -n openOMSI-unsigned-ipa -D dist --repo "${{ github.repository }}"
+          ls -lh dist
+
+      - name: Publish as a release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete ios17-unsigned --repo "${{ github.repository }}" --yes --cleanup-tag || true
+          gh release create ios17-unsigned "dist/openOMSI-unsigned.ipa" \
+            --repo "${{ github.repository }}" \
+            --title "openOMSI iOS 17 unsigned ipa" \
+            --notes "最低系统版本降到 iOS 17 的不签名 ipa，装进 LiveContainer 使用。需要自备 OMSI 2 正版文件。"
