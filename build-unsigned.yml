@@ -1,0 +1,79 @@
+name: build iOS 17 unsigned ipa
+
+# 只做一件事：把最低系统版本降到 iOS 17，编一个不签名的 .ipa，当 artifact 下载。
+# 不需要 Apple 开发者账号，也不需要证书 —— 签名交给 LiveContainer。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # 需要 Xcode 26（工程里有 AppIcon.icon，Xcode 16 编不了）。
+    # 如果提示找不到 runner，把这行换成 macos-15，然后看 "Show Xcode" 那一步的版本。
+    runs-on: macos-26
+    timeout-minutes: 300
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: |
+          ls /Applications | grep -i '^Xcode' || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen --version
+
+      - name: Rust iOS target
+        run: |
+          rustup target add aarch64-apple-ios
+          rustc --version
+
+      - name: Patch minimum iOS to 17.0
+        run: python3 scripts/patch-ios17.py
+
+      - name: Build Rust game library
+        run: ./scripts/build-apple.sh rust ios
+
+      - name: Generate Xcode project
+        run: ./scripts/build-apple.sh project
+
+      - name: Build the app unsigned
+        run: |
+          xcodebuild \
+            -project apple/openOMSI.xcodeproj \
+            -scheme openOMSI-iOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath dist/derived \
+            OPENOMSI_RUST_TARGET="$PWD/target" \
+            OPENOMSI_RUST_PROFILE=release \
+            OPENOMSI_SKIP_RUST=1 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned ipa
+        run: |
+          APP="dist/derived/Build/Products/Release-iphoneos/openOMSI.app"
+          ls -la "$APP"
+          echo "--- Info.plist 里的最低版本 ---"
+          plutil -p "$APP/Info.plist" | grep -i -E 'MinimumOSVersion|CFBundleShortVersionString' || true
+          rm -rf dist/ipa
+          mkdir -p dist/ipa/Payload
+          cp -R "$APP" dist/ipa/Payload/
+          cd dist/ipa
+          zip -qry ../openOMSI-unsigned.ipa Payload
+          cd -
+          ls -lh dist/openOMSI-unsigned.ipa
+
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: openOMSI-unsigned-ipa
+          path: dist/openOMSI-unsigned.ipa
+          if-no-files-found: error
