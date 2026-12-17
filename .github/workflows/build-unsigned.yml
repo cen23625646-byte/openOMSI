@@ -10,7 +10,7 @@ jobs:
   build:
     # 需要 Xcode 26（工程里有 AppIcon.icon，Xcode 16 编不了）。
     # 如果提示找不到 runner，把这行换成 macos-15，然后看 "Show Xcode" 那一步的版本。
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 300
 
     steps:
